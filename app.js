@@ -968,11 +968,10 @@
     if (list.dataset.sig !== sig) { // rebuild only when the queue changes, so name frames don't reload
       list.dataset.sig = sig;
       list.replaceChildren(...ids.map((id) => {
-        const li = el('li'), f = el(embedded ? 'iframe' : 'span', '', embedded ? '' : 'You');
+        const li = el('li');
         li.dataset.id = id;
-        if (embedded) f.sandbox = 'allow-scripts allow-same-origin'; f.title = 'Participant name';
-        if (embedded) f.src = `${F4T_ORIGIN}/external-app-client.html?type=name&id=${encodeURIComponent(id)}&color=%23EFE6D0&fontSize=14px`;
-        li.append(f, el('small'));
+        if (!embedded) li.append(el('span', '', 'You'));
+        li.append(el('small'));
         return li;
       }));
     }
