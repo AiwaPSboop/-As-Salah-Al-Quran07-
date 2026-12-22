@@ -970,7 +970,6 @@
       list.replaceChildren(...ids.map((id) => {
         const li = el('li');
         li.dataset.id = id;
-        if (!embedded) li.append(el('span', '', 'You'));
         li.append(el('small'));
         return li;
       }));
