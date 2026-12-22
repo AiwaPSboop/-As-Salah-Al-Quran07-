@@ -790,7 +790,7 @@
   const Q = { s: null, end: 0, beat: 0, chapters: [], cache: new Map(), surah: 1, ayah: 1, translator: '', shown: '' };
   const myId = () => f4t.me && f4t.me.id;
   const isOwner = () => !!f4t.me && f4t.me.role === 'OWNER';
-  const ownerId = () => (f4t.participants.find((p) => p.role === 'OWNER') || {}).id;
+  const ownerId = () => (isOwner() ? myId() : (f4t.participants.find((p) => p.role === 'OWNER') || {}).id);
   const reader = () => Q.s && Q.s.queue[Q.s.turn];
   const canSteer = () => !Q.s || reader() === myId() || isOwner();
   const post = (to, data) => { if (embedded && to) window.parent.postMessage({ cmd: 'MESSAGE', protocol: 'TCP', to, data: { app: 'asq', ...data } }, F4T_ORIGIN); };
@@ -808,6 +808,11 @@
       o.type = 'square'; o.frequency.value = 880; g.gain.value = 0.15;
       o.connect(g).connect(actx.destination); o.start(at); o.stop(at + 0.22);
     }
+    setTimeout(() => {
+      if (isMinimized() || !window.speechSynthesis) return;
+      const say = new SpeechSynthesisUtterance('Time over'); say.lang = 'en-US';
+      speechSynthesis.cancel(); speechSynthesis.speak(say);
+    }, 2500);
   }
   document.addEventListener('click', () => { // browsers allow sound only after a tap; no permission prompt
     try { actx = actx || new AudioContext(); actx.resume(); } catch {}
@@ -821,7 +826,8 @@
     const s = Q.s;
     if (a === 'start' && !s && [180, 240, 300].includes(v.dur) && v.surah >= 1 && v.surah <= 114) {
       const queue = [from, ...f4t.participants.map((p) => p.id).filter((id) => id !== from)];
-      Q.s = { surah: v.surah, ayah: 1, dur: v.dur, queue, turn: 0, n: 0, running: false, used: {}, gone: [], up: 0 };
+      Q.s = { surah: v.surah, ayah: 1, dur: v.dur, queue, turn: 0, n: 0, running: true, used: {}, gone: [], up: 0 };
+      Q.end = Date.now() + v.dur * 1000;
     } else if (!s) return;
     else if (a === 'join' && !s.queue.includes(from)) { s.queue.push(from); s.gone = s.gone.filter((id) => id !== from); }
     else if (a === 'begin' && (from === reader() || from === ownerId()) && v.n === s.n && !s.running) { s.running = true; Q.end = Date.now() + s.dur * 1000; }
@@ -860,7 +866,7 @@
   }
   function onRoster() {
     if (isOwner() && Q.s) { // also covers a guest being promoted to OWNER: it continues from its last snapshot
-      drop((id) => f4t.participants.some((p) => p.id === id));
+      drop((id) => id === myId() || f4t.participants.some((p) => p.id === id));
       if (Q.s) f4t.participants.forEach(({ id }) => { if (!Q.s.queue.includes(id) && !Q.s.gone.includes(id)) Q.s.queue.push(id); });
       broadcast();
     } else if (!ownerId()) Q.s = null;
@@ -955,8 +961,8 @@
     $('#qBegin').hidden = $('#qNext').hidden || s.running;
     $('#qTotal').hidden = !s;
     $('#qTimer').hidden = !s;
-    ['#qSurah', '#qPrev', '#qFwd'].forEach((id) => { $(id).disabled = !canSteer(); });
-    $('#qInfo').textContent = !embedded && !s ? 'Solo mode. Open inside a Free4Talk room to recite together.' : !ownerId() ? 'The session host left. Reopen the app to start again.' : s ? (reader() === myId() ? (s.running ? 'Your turn: reciting' : 'Your turn: press Start') : s.running ? 'Another participant is reciting' : 'Waiting for the reader to press Start') : 'No active session.';
+    $('#qSurah').disabled = !canSteer();
+    $('#qInfo').textContent = !embedded && !s ? 'Solo mode. Open inside a Free4Talk room to recite together.' : !ownerId() ? 'Waiting for the room host…' : s ? (reader() === myId() ? (s.running ? 'Your turn: reciting' : 'Your turn: press Start') : s.running ? 'Another participant is reciting' : 'Waiting for the reader to press Start') : 'No active session.';
     const ids = s ? s.queue : [], sig = ids.join('|');
     const list = $('#qQueue');
     if (list.dataset.sig !== sig) { // rebuild only when the queue changes, so name frames don't reload
@@ -984,8 +990,6 @@
   $('#qLeave').onclick = () => act('leave');
   $('#qNext').onclick = () => act('next', { n: Q.s.n });
   $('#qSurah').onchange = (e) => goTo(Number(e.target.value), 1);
-  $('#qPrev').onclick = () => goTo(Q.s ? Q.s.surah : Q.surah, (Q.s ? Q.s.ayah : Q.ayah) - 1);
-  $('#qFwd').onclick = () => goTo(Q.s ? Q.s.surah : Q.surah, (Q.s ? Q.s.ayah : Q.ayah) + 1);
   $('#qLang').onchange = (e) => $('#quran').classList.toggle('arabic-only', e.target.value === 'ar');
 
   function startApp() {
@@ -1014,7 +1018,10 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
   if (embedded) {
     try { window.parent.postMessage({ cmd: 'READY' }, F4T_ORIGIN); } catch {}   // sent once, after the listener exists
-    setTimeout(startApp, 4000);                         // safety net only: if the parent never answers, still run
+    setTimeout(() => {                                  // safety net: the parent never answered
+      startApp();
+      if (!f4t.me && !f4t.participants.length) { f4t.me = { id: 'local', role: 'OWNER' }; f4t.participants = [f4t.me]; renderQuran(); }
+    }, 4000);
   } else {
     startApp();                                         // opened directly (not inside Free4Talk)
   }
